@@ -1,0 +1,46 @@
+diff --git a/node_modules/@expo/ngrok/index.js b/node_modules/@expo/ngrok/index.js
+index c9e5f8d..ac6e4f6 100644
+--- a/node_modules/@expo/ngrok/index.js
++++ b/node_modules/@expo/ngrok/index.js
+@@ -25,15 +25,18 @@ async function connect(opts) {
+ }
+ 
+ async function connectRetry(opts, retryCount = 0) {
+-  opts.name = String(opts.name || uuid.v4());
++  // Generate a fresh name each attempt to avoid "already exists" in ngrok v3
++  opts.name = uuid.v4();
+   try {
+     const response = await ngrokClient.startTunnel(opts);
+     return response.public_url;
+   } catch (err) {
+-    if (!isRetriable(err) || retryCount >= 100) {
++    const errMsg = (err.body && (err.body.msg + ' ' + (err.body.details && err.body.details.err || ''))) || err.message || '';
++    const alreadyExists = errMsg.includes('already exists');
++    if ((!isRetriable(err) && !alreadyExists) || retryCount >= 100) {
+       throw err;
+     }
+-    await new Promise((resolve) => setTimeout(resolve, 200));
++    await new Promise((resolve) => setTimeout(resolve, 500));
+     return connectRetry(opts, ++retryCount);
+   }
+ }
+diff --git a/node_modules/@expo/ngrok/src/client.js b/node_modules/@expo/ngrok/src/client.js
+index 3f748a3..65f79d7 100644
+--- a/node_modules/@expo/ngrok/src/client.js
++++ b/node_modules/@expo/ngrok/src/client.js
+@@ -62,7 +62,14 @@ class NgrokClient {
+   }
+ 
+   startTunnel(options = {}) {
+-    return this.request("post", "api/tunnels", options);
++    // ngrok v3 compat: only pass fields the tunnel API accepts
++    const opts = {};
++    const allowed = ['name','proto','addr','inspect','host_header','bind_tls','subdomain','hostname','crt','key','client_cas','remote_addr','auth'];
++    for (const k of allowed) {
++      if (options[k] !== undefined) opts[k] = options[k];
++    }
++    if (!opts.addr && options.port) opts.addr = String(options.port);
++    return this.request("post", "api/tunnels", opts);
+   }
+ 
+   tunnelDetail(name) {
